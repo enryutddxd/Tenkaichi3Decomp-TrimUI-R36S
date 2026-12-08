@@ -89,6 +89,28 @@ if [ "$GPUMAX" -gt 0 ]; then
 fi
 cat /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq /sys/class/devfreq/*/cur_freq 2>/dev/null | tr '\n' ' '; echo "(processor max, now; devfreq now)"
 
+# Dragon Net Battle (online play): the Wi-Fi's power saving off. The R36S's Wi-Fi is a USB stick: its USB port kept
+# awake, and the Realtek driver's own power saving off where the system lets it be written (the program itself is not
+# allowed to). bt3.txt wifi_nosleep=1: the r8188eu driver started again with its power saving off (the Wi-Fi drops for
+# a few seconds, once per start of the console) when it is on.
+for c in /sys/bus/usb/devices/*/power/control; do
+  $ESUDO sh -c "echo on > $c" 2>/dev/null
+done
+for p in /sys/module/*/parameters/rtw_power_mgnt /sys/module/*/parameters/rtw_ips_mode; do
+  [ -f "$p" ] && $ESUDO sh -c "echo 0 > $p" 2>/dev/null
+done
+$ESUDO iw dev wlan0 set power_save off 2>/dev/null
+if grep -q '^wifi_nosleep=1' "$GAMEDIR/bt3.txt" 2>/dev/null && [ -f /sys/module/r8188eu/parameters/rtw_power_mgnt ] && \
+   [ "$(cat /sys/module/r8188eu/parameters/rtw_power_mgnt)" != "0" ]; then
+  echo "Wi-Fi: r8188eu started again without power saving"
+  $ESUDO modprobe -r r8188eu 2>/dev/null && $ESUDO modprobe r8188eu rtw_power_mgnt=0 rtw_ips_mode=0 2>/dev/null
+  for i in $(seq 1 20); do
+    ip -4 addr show wlan0 2>/dev/null | grep -q inet && break
+    sleep 1
+  done
+fi
+echo "Wi-Fi: $(cat /sys/module/*/parameters/rtw_power_mgnt 2>/dev/null | tr '\n' ' ')(power saving), USB: $(cat /sys/bus/usb/devices/*/power/control 2>/dev/null | tr '\n' ' ')"
+
 chmod +x "$GAMEDIR/bt3"
 $GPTOKEYB "bt3" &
 if type pm_platform_helper >/dev/null 2>&1; then

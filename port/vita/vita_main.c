@@ -1068,6 +1068,11 @@ static void read_settings(void) {
             sMode = strcmp(eq, "demo") == 0;
         } else if (strcmp(line, "sweep") == 0) {
             sSweepSec = atoi(eq);
+        } else if (strcmp(line, "synctrace") == 0) { /* the fight's state every n ticks into sync.txt (port/src/headless.c) */
+            setenv("BT3_SYNCTRACE", eq, 1);
+        } else if (strcmp(line, "padrec") == 0 || strcmp(line, "padplay") == 0 || strcmp(line, "demohuman") == 0) {
+            /* the input recording test (port/src/headless.c): BT3_PADREC, BT3_PADPLAY, BT3_DEMO_HUMAN */
+            setenv(strcmp(line, "padrec") == 0 ? "BT3_PADREC" : strcmp(line, "padplay") == 0 ? "BT3_PADPLAY" : "BT3_DEMO_HUMAN", eq, 1);
         } else if (strcmp(line, "wide") == 0) {
             extern int gVitaWide;
             gVitaWide = atoi(eq) != 0; /* wide=0: the console's 4:3 picture with bars at the sides */

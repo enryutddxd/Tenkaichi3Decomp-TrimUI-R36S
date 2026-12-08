@@ -22,6 +22,9 @@
 | [SDL2](https://www.libsdl.org/) headers (`port/r36s/third_party/SDL2`); the library itself is the system's | Window, OpenGL ES context, controller, sound | zlib |
 | Khronos OpenGL ES 3 headers (`port/r36s/third_party/khronos`) | The OpenGL ES API | MIT / Apache-2.0 (Khronos) |
 | The PSP SDK's 8 x 8 debug font (`port/r36s/third_party/r36s_font.h`, from vitasdk/samples' `debugScreenFont.c`) | The text screen | BSD (PSPSDK) |
+| [stb_truetype](https://github.com/nothings/stb) (`port/r36s/third_party/stb_truetype.h`), by Sean Barrett | The letters of Dragon Net Battle's screens (`port/r36s/shim/r36s_ui.c`) | Public domain / MIT |
+| [Bangers](https://fonts.google.com/specimen/Bangers), The Bangers Project Authors (`port/r36s/fonts`) | Dragon Net Battle's titles | SIL Open Font License 1.1 (`fonts/OFL-Bangers.txt`) |
+| [Titillium Web](https://fonts.google.com/specimen/Titillium+Web), Accademia di Belle Arti di Urbino (`port/r36s/fonts`) | Dragon Net Battle's other letters | SIL Open Font License 1.1 (`fonts/OFL-TitilliumWeb.txt`) |
 | [zig](https://ziglang.org/) (build time) | The C compiler and glibc 2.28 stubs for armhf | MIT |
 
 ## In the TrimUI Smart Pro program (`port/r36s` built for aarch64, `port/trimui`)

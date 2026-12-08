@@ -5,6 +5,9 @@
 
 /* The screen's work (overlay .data, 0x3B0E80). */
 MainMenu *gMainMenu = NULL;
+#ifdef PORT_R36S
+extern s32 gNetWasOnline;
+#endif
 
 /*
  * MainMenu: the main menu of the game (progress mode 4), 0x334C00..0x336A90. First object of the menu
@@ -47,6 +50,16 @@ void MainMenu_Init(s32 section) {
     memset(gMainMenu, 0, 0x188);
     gMainMenu->pack = (u32 *)MPACK_AT(gMenuArc1, section);
     gMainMenu->res = Sprite_Unpack(gMainMenu->pack, NULL, NULL);
+#ifdef PORT_R36S
+    { /* (back from Dragon Net Battle: its room left) */
+        extern s32 Net_Menu(void);
+        extern void Net_Leave(void);
+        if (Net_Menu() != 0) {
+            Net_Leave();
+        }
+        gNetWasOnline = 0;
+    }
+#endif
     MM_RES(1);
     gMainMenu->bg = res;
     MM_RES(2);
@@ -131,9 +144,12 @@ void MainMenu_Init(s32 section) {
     MsgWin_Open();
 
     for (i = 0; i < MAINMENU_ITEM_MAX; i++) {
+#ifndef PORT_R36S /* (the R36S and the TrimUI: item 4, left out of the ring by the game, Dragon Net Battle, is online
+                     play: port/r36s/shim/r36s_lobby.c) */
         if (i == 4) {
             continue;
         }
+#endif
         if (i == 10 && (gSaveData->unlockFlags & 0x7F) != 0x7F) {
             continue;
         }
@@ -368,6 +384,23 @@ void MainMenu_Update(void) {
         gSaveData->unkA0C = 0; \
     }
 
+#ifdef PORT_R36S
+/* Dragon Net Battle's screens (port/r36s/shim/r36s_lobby.c); a rival found: the duel mode's character select for
+   the session. 1 when chosen. */
+static s32 MainMenu_NetLobby(void) {
+    extern s32 Net_Lobby(void);
+    s32 r = Net_Lobby();
+
+    if (r == 0) {
+        return 0;
+    }
+    gNetWasOnline = r == 1; /* (2: a replay to watch, set up by the character select at once) */
+    MAINMENU_COUNT();
+    MAINMENU_CHOOSE(39);
+    return 1;
+}
+#endif
+
 /* Pad 0: up / down move the cursor (the ring scrolls at the ends), confirm enters a mode, cancel leaves. */
 void MainMenu_Input(s32 *result) {
 #ifdef PORT_VITA
@@ -386,6 +419,22 @@ void MainMenu_Input(s32 *result) {
         }
         gMainMenu->flags |= MAINMENU_STARTED;
     }
+#ifdef PORT_R36S
+    { /* (back from a session of Dragon Net Battle: its screens again; or a replay to watch first) */
+        extern s32 Net_TakeReturnLobby(void);
+        extern s32 Net_TakeReplayStart(void);
+
+        if (Net_TakeReplayStart()) {
+            MAINMENU_CHOOSE(39);
+            return;
+        }
+        if (Net_TakeReturnLobby() && MainMenu_NetLobby()) {
+            MainMenu_PlateGoto(0, "fl_ok");
+            Snd_PlaySe(1, 1);
+            return;
+        }
+    }
+#endif
     if (gPad[0].gameRepeat & 8) {
         MainMenu_PlateGoto(0, "fl_off_start");
         gMainMenu->iconTimer = 0;
@@ -443,6 +492,11 @@ void MainMenu_Input(s32 *result) {
             MAINMENU_COUNT();
             break;
         case 4:
+#ifdef PORT_R36S
+            if (!MainMenu_NetLobby()) { /* (its screens drawn over the menu's; back: the menu as it was) */
+                return;
+            }
+#endif
             break;
         case 5:
             MAINMENU_COUNT();
@@ -537,3 +591,14 @@ s32 MainMenu_Run(s32 section) {
     Dma_ResetBuffers();
     return result;
 }
+
+#ifdef PORT_R36S
+/* Dragon Net Battle (port/r36s/shim/r36s_net.c): the battles' button assignment, Options > Controller (the action of
+   button i), read without pointers between the game's code and the port's */
+extern const s32 *Save_PortKeys(s32 pad, s32 *tmp);
+s32 Port_KeyGet(s32 player, s32 i) { /* (as the battle takes it: src/sys/save.c Save_PortKeys) */
+    s32 tmp[8];
+    return Save_PortKeys(player & 1, tmp)[i & 7];
+}
+s32 gNetWasOnline; /* the duel mode was entered from Dragon Net Battle (src/menu/menu_g_b.c) */
+#endif

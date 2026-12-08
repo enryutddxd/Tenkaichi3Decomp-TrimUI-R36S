@@ -936,6 +936,20 @@ s32 BtlSeqIntroTalk_Update(BtlSeqTalkCtx *ctx) {
         }
         break;
     }
+#ifdef PORT_R36S
+    { /* online play: as the skip, when the other handheld's fight has started (BtlSeqStageIntro_Update) */
+        extern int Net_SkipIntro(void);
+        if (ctx->step != 4 && Net_SkipIntro()) {
+            ScrXfade_RequestCapture();
+            ScrXfade_Start(1, 1.0f);
+            if (BtlScript_IsEventRunning()) {
+                BtlScript_AbortEvents();
+            }
+            BtlSeq_StopTalk();
+            return 2;
+        }
+    }
+#endif
     if (ctx->poll != NULL) {
         if (ctx->poll()) {
             if (ctx->step != 4) {
@@ -1187,6 +1201,14 @@ s32 BtlSeqStageIntro_Update(BtlSeqWaitCtx *ctx) {
             return 1;
         }
     }
+#ifdef PORT_R36S
+    { /* online play: the other handheld's fight has started (its intros ended first): this one's are cut short */
+        extern int Net_SkipIntro(void);
+        if (Net_SkipIntro()) {
+            return 1;
+        }
+    }
+#endif
     return 0;
 }
 
@@ -1446,8 +1468,23 @@ s32 BtlSeqEnd_PreUpdate(BtlSeqWaitCtx *ctx) {
 s32 BtlSeqEnd_Update(BtlSeqWaitCtx *ctx) {
     switch (ctx->step) {
     case 0:
+#ifdef PORT_R36S
+    {   /* Dragon Net Battle: each player's own result menu (port/r36s/shim/r36s_lobby.c Net_ResultMenu) in place of the
+           game's, which only one pad controls; its choice ends the battle as the game's would */
+        extern int Net_Active(void);
+        extern int Net_ResultMenu(void);
+
+        if (Net_Active()) {
+            BattleResult_Set(BTL_RESULT_ABORT, Net_ResultMenu());
+        } else {
+            PauseMenu_Update(BtlPause_GetMenuPad(), 1);
+            PauseMenu_Draw();
+        }
+    }
+#else
         PauseMenu_Update(BtlPause_GetMenuPad(), 1);
         PauseMenu_Draw();
+#endif
         if (BattleResult_IsAborted()) {
             Fade_Start(0, 0, 1.0f);
             Ramp_Start(&ctx->timer, 1.2f, 0.0f, 1.0f);

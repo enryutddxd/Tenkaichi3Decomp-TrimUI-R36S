@@ -219,6 +219,17 @@ s32 Save_PortKeysConsoleDefault(const s32 *key) {
 const s32 *Save_PortKeys(s32 pad, s32 *tmp) {
     s32 seen = 0, i;
 
+#ifdef PORT_R36S
+    { /* online play: both handhelds read both players as Normal; each player's own assignment is applied before his
+         buttons are sent (port/r36s/shim/r36s_net.c) */
+        extern int Net_Active(void);
+        if (Net_Active()) {
+            Save_PortDefaultKeys(tmp);
+            return tmp;
+        }
+    }
+#endif
+
     if (pad >= 0 && pad < SAVE_PAD_COUNT && gSaveData != NULL && (gSaveData->flags & SAVE_FLAG_PAD_B(pad))) {
         /* a save made by an early version of this port with Custom chosen but the console's own set in it (nothing reassigned): the
            handheld's Normal (Ki Charge on L) */

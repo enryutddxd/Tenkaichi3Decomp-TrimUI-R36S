@@ -931,6 +931,43 @@ void CharSel_Input(s32 *running) {
     if (!(gCharSel->flash[0].flags & MFLASH_PAD)) {
         return;
     }
+#ifdef PORT_R36S
+    { /* Dragon Net Battle: the other player's side stands done (his pick comes over the network afterwards); the
+         guest's player is pad 1 here (port/r36s/shim/r36s_net.c), the host chooses the stage: on the guest's
+         handheld the stage is taken as it stands */
+        extern s32 Net_Menu(void);
+        extern s32 Net_IsHost(void);
+        extern void Net_CharSelDone(s32 done);
+        extern s32 Net_RemoteDone(void);
+        extern s32 Net_PeerFinished(void);
+
+        if (Net_Menu() == 1) {
+            s32 me = Net_IsHost() ? 0 : 1;
+
+            /* the other's cursor moves with his buttons (pad 1 on the host's, pad 0 on the guest's). When he says
+               his side is done and it is not here (a press lost on the way), his confirm is pressed for him now and
+               then, so that his side goes through its own steps (and pictures) to done */
+            static s32 lag;
+
+            Net_CharSelDone(gCharSel->side[me]->state == CHARSEL_ST_DONE);
+            if (Net_RemoteDone() && gCharSel->side[me ^ 1]->state != CHARSEL_ST_DONE && !(gCharSel->flags & CHARSEL_STAGE_PHASE)) {
+                if (++lag > 20 && lag % 6 == 0) {
+                    gPad[me ^ 1].gamePressed |= 0x200;
+                }
+            } else {
+                lag = 0;
+            }
+            /* the stage: the host's cursor seen on the guest's screen; once the host has finished, taken as it stands */
+            if (me == 1 && Net_PeerFinished() && (gCharSel->flags & CHARSEL_STAGE_PHASE) &&
+                (gCharSel->stage->state == CHARSEL_ST_STAGE || gCharSel->stage->state == CHARSEL_ST_BGM)) {
+                if (gCharSel->stage->state == CHARSEL_ST_STAGE && gCharSel->stage->col == CHARSEL_STAGE_BGM_COL) {
+                    gCharSel->stage->col = 0;
+                }
+                gPad[0].gamePressed |= 0x200;
+            }
+        }
+    }
+#endif
     switch (gCharSel->players) {
     case 0:
     case 2:
@@ -1561,6 +1598,43 @@ s32 CharSel_Run(s32 section) {
     s32 cpuLevel;
     s32 i;
 
+#ifdef PORT_R36S
+    { /* Dragon Net Battle's replays (port/r36s/shim/r36s_net.c): the recorded fight's battle set up at once, without
+         the screen */
+        extern s32 Net_ReplayPending(void);
+        extern s32 Net_ReplayGet(s32 side, s32 field);
+        extern void Net_ReplayBegin(void);
+
+        if (Net_ReplayPending()) {
+            u16 items[2][8];
+            s32 k;
+
+            Battle_ClearWork();
+            BattleSetup_SetRule(1, 0, Net_ReplayGet(0, 11), Net_ReplayGet(0, 12), Net_ReplayGet(0, 13), Net_ReplayGet(0, 10), Net_ReplayGet(0, 14));
+            BattleSetup_SetSide(0, 0, 0, 1, 1, 1, 0, NULL);
+            BattleSetup_SetSide(1, 0, 1, 1, 1, 1, 0, NULL);
+            for (i = 0; i < 2; i++) {
+                for (k = 0; k < 8; k++) {
+                    items[i][k] = (u16)Net_ReplayGet(i, 2 + k);
+                }
+                BattleSetup_SetMember(i, 0, Net_ReplayGet(i, 0), Net_ReplayGet(i, 1), 0, CpuLevel_FromSetting(2), 100.0f, items[i]);
+            }
+            BattleSetup_Finish();
+            Net_ReplayBegin();
+            return 1;
+        }
+    }
+    { /* Dragon Net Battle (port/r36s/shim/r36s_net.c): one player per handheld, as against the computer: the
+         player's own fighter is the first chosen */
+        extern s32 Net_Menu(void);
+        extern void Net_CharSel(s32 on);
+        if (Net_Menu() == 1) {
+            CSPROG->players = 1; /* (1P against 2P: each handheld's player chooses on his own side, the other side
+                                    stands done: CharSel_Input) */
+            Net_CharSel(1);
+        }
+    }
+#endif
     CharSel_Init(section);
     ColorFade_StartIn(0, 0, 0, 0x14);
     while (1) {
@@ -1579,6 +1653,17 @@ s32 CharSel_Run(s32 section) {
         Gfx_EndFrame(1);
         Dma_Flush();
         File_Stub264D90();
+#ifdef PORT_R36S
+        { /* Dragon Net Battle: the session over (the other gone, or a player forfeited from his menu): the select
+             closes as when cancelled (src/menu/menu_g_b.c says why) */
+            extern s32 Net_Menu(void);
+
+            if (Net_Menu() == 2 && result != 0 && !ColorFade_IsFadingOut() && !ColorFade_IsOutDone()) {
+                ColorFade_StartOut(0, 0, 0, 20);
+                result = 0;
+            }
+        }
+#endif
         if (gProgress->flags & MPROG_FREEZE) {
             continue;
         }
@@ -1661,6 +1746,84 @@ s32 CharSel_Run(s32 section) {
             flag[0] = gSaveData->rule[3] ^ 1;
             flag[1] = gSaveData->rule[4] ^ 1;
         }
+#ifdef PORT_R36S
+        {   /* Dragon Net Battle: this player's fighter (the first chosen) and, from the host, the stage, the music,
+               the rules and the seed of the random numbers go to the other handheld; both set up the same battle:
+               the host's fighter on side 0 (pad 0), the guest's on side 1, the screen split (each handheld shows
+               its own player's view: src/battle/battle.c) */
+            extern s32 Net_Menu(void);
+            extern void Net_PickSet(s32 field, s32 value);
+            extern s32 Net_PickGet(s32 host, s32 field);
+            extern void Net_PickBegin(void);
+            extern s32 Net_WaitPicks(void);
+            extern u32 Net_Seed(void);
+            extern void Net_BattleBegin(void);
+            extern void Rand_Seed(u32 seed);
+            extern void Rand_SeedFloat(f32 seed);
+
+            if (Net_Menu() == 1) {
+                extern s32 Net_IsHost(void);
+                extern void Net_CharSel(s32 on);
+                s32 k;
+                s32 me = Net_IsHost() ? 0 : 1;
+
+                Net_CharSel(0);
+                { /* (the fighter's name as the select shows it, for the statistics: its name table, UTF-16 lines) */
+                    extern void Net_PickNameChar(s32 i, s32 c);
+                    u8 *t = (u8 *)gCharSel->nameText;
+                    u32 *w = (u32 *)t;
+                    s32 e = gCharSel->side[me]->picked + 1, n = 0;
+
+                    if (t != NULL && e > 0 && (u32)e < w[0] && t[w[e]] == 0xFF && t[w[e] + 1] == 0xFE) {
+                        u8 *c = t + w[e] + 2;
+
+                        for (k = 0; k < 40 && (c[k * 2] | c[k * 2 + 1]) && n < 30; k++) {
+                            if (c[k * 2 + 1] == 0 && c[k * 2] >= 32 && c[k * 2] < 127) {
+                                Net_PickNameChar(n++, c[k * 2]);
+                            }
+                        }
+                    }
+                    Net_PickNameChar(n, 0);
+                }
+                Net_PickSet(0, gCharSel->side[me]->picked);
+                Net_PickSet(1, gCharSel->side[me]->colorPlate);
+                for (k = 0; k < 8; k++) {
+                    Net_PickSet(2 + k, gCharSel->side[me]->items.id[k]);
+                }
+                Net_PickSet(10, stage);
+                Net_PickSet(11, bgm);
+                Net_PickSet(12, timeLimit);
+                Net_PickSet(13, announcer);
+                Net_PickSet(14, unk10);
+                Net_PickBegin();
+                if (Net_WaitPicks()) {
+                    u16 items[2][8];
+
+                    Rand_Seed(Net_Seed());
+                    Rand_SeedFloat((f32)(Net_Seed() & 0xFFFF) / 65536.0f);
+                    Battle_ClearWork();
+                    BattleSetup_SetRule(1, 0, Net_PickGet(1, 11), Net_PickGet(1, 12), Net_PickGet(1, 13), Net_PickGet(1, 10),
+                                        Net_PickGet(1, 14));
+                    BattleSetup_SetSide(0, 0, 0, 1, 1, 1, 0, NULL);
+                    BattleSetup_SetSide(1, 0, 1, 1, 1, 1, 0, NULL);
+                    for (i = 0; i < 2; i++) {
+                        for (k = 0; k < 8; k++) {
+                            items[i][k] = (u16)Net_PickGet(i == 0, 2 + k);
+                        }
+                        /* (the computer's level from neither save: the same on both, and in the replays) */
+                        BattleSetup_SetMember(i, 0, Net_PickGet(i == 0, 0), Net_PickGet(i == 0, 1), 0, CpuLevel_FromSetting(2), 100.0f, items[i]);
+                    }
+                    BattleSetup_Finish();
+                    Net_BattleBegin();
+                } else {
+                    result = 0;
+                }
+                CharSel_Term();
+                Dma_ResetBuffers();
+                return result;
+            }
+        }
+#endif
         Battle_ClearWork();
         BattleSetup_SetRule(screenMode, mode, bgm, timeLimit, announcer, stage, unk10);
         switch (gCharSel->players) {
@@ -1683,6 +1846,12 @@ s32 CharSel_Run(s32 section) {
         }
         BattleSetup_Finish();
     }
+#ifdef PORT_R36S
+    {
+        extern void Net_CharSel(s32 on);
+        Net_CharSel(0);
+    }
+#endif
     CharSel_Term();
     Dma_ResetBuffers();
     return result;

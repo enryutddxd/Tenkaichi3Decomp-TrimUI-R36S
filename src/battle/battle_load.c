@@ -1915,3 +1915,10 @@ s32 BattleSide_IsCharaUsable(s32 side, s32 chara) {
 
     return (bits[chara / 64] >> (chara % 64)) & 1;
 }
+
+#ifdef PORT_R36S
+/* Dragon Net Battle's statistics (port/r36s/shim/r36s_net.c): the result's winner bits (1 side 0, 2 side 1, 8 left) */
+s32 Port_BattleWinnerBits(void) {
+    return Battle_GetResult()->winner;
+}
+#endif

@@ -153,3 +153,4 @@ int Vita_OptionGuide(const char *text) {
     sGuideNext ^= 1;
     return 39 + k;
 }
+

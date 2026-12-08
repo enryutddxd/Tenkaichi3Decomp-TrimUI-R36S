@@ -196,6 +196,15 @@ void View_Apply(View *view, s32 scissor) {
     Vu0Screen_LoadMtx(&view->world2screen);
     Vu0Clip_LoadMtx(&view->world2clip);
     if (scissor != 0) {
+#ifdef PORT_R36S
+        /* online play: while the two views are drawn (Battle_DrawSplit), the other player's is drawn outside the
+           picture (its scissor off the screen) */
+        extern int gPortHideView;
+        extern void Dma_AddScissor(s32 x0, s32 x1, s32 y0, s32 y1);
+        if (gPortHideView >= 0 && gBtlCam != NULL && view == &gBtlCam->views[gPortHideView].view) {
+            Dma_AddScissor(2000, 2001, 2000, 2001);
+        } else
+#endif
         View_ApplyScissor((ViewScissor *)view);
     }
     gBtlCamView = view;
@@ -286,8 +295,17 @@ void BtlCam_InitViews(void) {
     s32 i;
 
     View_InitLayout(&gBtlCam->layouts[0], VIEW_LAYOUT_FULL);
+#ifdef PORT_R36S
+    { /* online play: the two players' views each the whole screen, on both handhelds (each shows only its own:
+         View_Apply below); the fight computed the same on both */
+        extern int Net_FullViews(void);
+        View_InitLayout(&gBtlCam->layouts[1], Net_FullViews() ? VIEW_LAYOUT_FULL : VIEW_LAYOUT_LEFT);
+        View_InitLayout(&gBtlCam->layouts[2], Net_FullViews() ? VIEW_LAYOUT_FULL : VIEW_LAYOUT_RIGHT);
+    }
+#else
     View_InitLayout(&gBtlCam->layouts[1], VIEW_LAYOUT_LEFT);
     View_InitLayout(&gBtlCam->layouts[2], VIEW_LAYOUT_RIGHT);
+#endif
     if (Battle_IsSplitScreen()) {
         for (i = 0; i < 2; i++) {
             gBtlCam->views[i].index = i;

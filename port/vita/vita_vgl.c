@@ -6199,6 +6199,24 @@ static void tex_redescribe(GLuint t, void *data, SceGxmTextureFormat fmt, int w,
 /* (the drawing thread, right after a swap that changed the display's size) everything of the picture's
    size made again for the new one: the view, the display buffers and the depth as textures, the copies of the picture */
 unsigned gVitaScrSwitches;
+/* online play (port/r36s/shim/r36s_net.c): 4:3 for a battle against a handheld of another shape, put back after;
+   the view's width as at the start, taken at the next binding of the picture */
+/* where the game's picture is in the screen's buffer (r36s_gl.c's overlay is put there): its left and width, the
+   buffer's size */
+void Vita_ViewRect(int *x, int *w, int *scrW, int *scrH) {
+    *x = VIEW_X;
+    *w = VIEW_W;
+    *scrW = SCR_W;
+    *scrH = SCR_H;
+}
+void Vita_SetWide(int wide) {
+    gVitaWide = wide != 0;
+#ifdef PORT_R36S
+    sViewW = gVitaWide || SCR_H * 4 / 3 >= SCR_W ? SCR_W : SCR_H * 4 / 3;
+#else
+    sViewW = gVitaWide ? SCR_W : SCR_W * 725 / 960;
+#endif
+}
 static void scr_resized(int w, int h) {
     int i;
     sScrW = w;

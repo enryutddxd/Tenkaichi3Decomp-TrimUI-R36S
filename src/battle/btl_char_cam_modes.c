@@ -217,7 +217,14 @@ void ChrCam_CalcLockOn(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
     limit = ChrCam_GetSideLimit(chr);
     horiz = BtlUtil_LengthXZ(&toOpp);
     ofsLen = BtlUtil_LengthXZ(&ofs);
+#ifdef PORT_R36S
+    { /* online play: each handheld shows its own player's view on the whole screen (port/r36s/shim/r36s_net.c) */
+        extern int Net_FullViews(void);
+        width = Battle_IsSplitScreen() && !Net_FullViews() ? 256.0f : 512.0f;
+    }
+#else
     width = Battle_IsSplitScreen() ? 256.0f : 512.0f;
+#endif
     fov = Mathf_Atan(width * 0.5f / 433.0f) * 2.0f;
     half = fov * 0.7f;
     tn = Mathf_Tan(half);

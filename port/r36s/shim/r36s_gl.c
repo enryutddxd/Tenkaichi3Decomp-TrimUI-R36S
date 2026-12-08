@@ -2825,6 +2825,137 @@ static void state_restore(void) {
 }
 unsigned gR36Frames;
 int gR36GpuFin = -1; /* (R36_GPUFIN=1) glFinish timed before each swap */
+/* ---- an overlay on the game's picture (Dragon Net Battle's menu during an online battle and the players' pings:
+   r36s_net.c): pieces of a 640 x 480 picture with transparency, each put at its own place on the picture (fractions of
+   its width and height, from its top left), drawn onto it before it goes to the screen ---- */
+static pthread_mutex_t sOvLock = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t *sOvPx;
+static volatile int sOvN;
+static int sOvDirty;
+static float sOvItem[8][8];
+static GLuint sOvTex, sOvProg;
+static GLint sOvU[3];
+static const char kOvVert[] =
+    "#version 300 es\nprecision highp float;\n"
+    "in vec4 aPos; out vec2 vTex; uniform vec4 uD; uniform vec4 uS;\n"
+    "void main() { vec2 p = aPos.xy * 0.5 + 0.5; gl_Position = vec4(mix(uD.xy, uD.zw, p), 0.0, 1.0); vTex = mix(uS.xy, uS.zw, p); }\n";
+static const char kOvFrag[] =
+    "#version 300 es\nprecision highp float;\n"
+    "in vec2 vTex; out vec4 oCol; uniform sampler2D uTex;\n"
+    "void main() { oCol = texture(uTex, vTex); }\n";
+/* px: the 640 x 480 picture (NULL: as it was); items: n x {x, y, w, h of the piece; left, top, right, bottom on the
+   game's picture}; n 0: none */
+void R36_Overlay(const uint32_t *px, int n, const float *items) {
+    pthread_mutex_lock(&sOvLock);
+    if (n > 8) {
+        n = 8;
+    }
+    if (px != NULL && n > 0) {
+        if (sOvPx == NULL) {
+            sOvPx = (uint32_t *)malloc(640u * 480u * 4u);
+        }
+        if (sOvPx != NULL) {
+            memcpy(sOvPx, px, 640u * 480u * 4u);
+            sOvDirty = 1;
+        }
+    }
+    if (n > 0) {
+        memcpy(sOvItem, items, (size_t)n * 8 * sizeof(float));
+    }
+    sOvN = sOvPx != NULL ? n : 0;
+    pthread_mutex_unlock(&sOvLock);
+}
+/* the shape of the game's picture (its view in the buffer, width / height: 4:3 in a wide buffer when the picture is) */
+extern void Vita_ViewRect(int *x, int *w, int *scrW, int *scrH);
+float R36_DisplayAspect(void) {
+    int vx, vw, sw, sh;
+    Vita_ViewRect(&vx, &vw, &sw, &sh);
+    return sh > 0 && vw > 0 ? (float)vw / (float)sh : 4.0f / 3.0f;
+}
+/* (for net.txt) the overlay's geometry */
+void R36_OverlayGeom(char *out, int n) {
+    int vx, vw, sw, sh;
+    Vita_ViewRect(&vx, &vw, &sw, &sh);
+    snprintf(out, (size_t)n, "view x %d, %d x %d; game buffer %d x %d; display buffer %d x %d; window %d x %d, shown at %.3f", vx, vw, sh, sw, sh, sDispW,
+             sDispH, sWinW, sWinH, (double)(sAspect > 0.0f ? sAspect : (float)sDispW / (float)(sDispH > 0 ? sDispH : 1)));
+}
+static void overlay_draw(unsigned buf) {
+    static const float kQuad[8] = {-1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f};
+    GLint bl[6];
+    int i;
+    if (sOvN == 0) {
+        return;
+    }
+    pthread_mutex_lock(&sOvLock);
+    if (sOvProg == 0) {
+        sOvProg = mk_prog(kOvVert, kOvFrag);
+        sOvU[0] = p_glGetUniformLocation(sOvProg, "uD");
+        sOvU[1] = p_glGetUniformLocation(sOvProg, "uS");
+        sOvU[2] = p_glGetUniformLocation(sOvProg, "uTex");
+    }
+    p_glActiveTexture(GL_TEXTURE0);
+    if (sOvTex == 0) {
+        p_glGenTextures(1, &sOvTex);
+        p_glBindTexture(GL_TEXTURE_2D, sOvTex);
+        p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    p_glBindTexture(GL_TEXTURE_2D, sOvTex);
+    if (sOvDirty) {
+        p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 640, 480, 0, GL_RGBA, GL_UNSIGNED_BYTE, sOvPx);
+        p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        sOvDirty = 0;
+    }
+    p_glGetIntegerv(GL_BLEND_SRC_RGB, &bl[0]);
+    p_glGetIntegerv(GL_BLEND_DST_RGB, &bl[1]);
+    p_glGetIntegerv(GL_BLEND_SRC_ALPHA, &bl[2]);
+    p_glGetIntegerv(GL_BLEND_DST_ALPHA, &bl[3]);
+    p_glGetIntegerv(GL_BLEND_EQUATION_RGB, &bl[4]);
+    p_glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &bl[5]);
+    r_fbo(sDispFbo[buf]);
+    { /* (the game's view, as it sets it: its pieces placed on the picture as the game's own 2D is) */
+        int vx, vw, sw, sh;
+        static int logged;
+        Vita_ViewRect(&vx, &vw, &sw, &sh);
+        if (!logged) {
+            logged = 1;
+            R36_LogLine("r36 gl: overlay on the view x %d, %d x %d (buffer %d x %d, display buffer %d x %d)\n", vx, vw, sh, sw, sh, sDispW, sDispH);
+        }
+        p_glViewport(vx, sDispH - sh, vw, sh);
+    }
+    p_glDisable(GL_SCISSOR_TEST);
+    p_glDisable(GL_DEPTH_TEST);
+    p_glDisable(GL_STENCIL_TEST);
+    p_glDisable(GL_CULL_FACE);
+    p_glColorMask(1, 1, 1, 0);
+    p_glEnable(GL_BLEND);
+    p_glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+    p_glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    r_use(sOvProg);
+    p_glUniform1i(sOvU[2], 0);
+    r_bind(GL_ARRAY_BUFFER, 0);
+    r_vap(0, 2, GL_FLOAT, GL_FALSE, 0, kQuad);
+    r_attr_on(0, 1);
+    r_attr_on(1, 0);
+    r_attr_on(2, 0);
+    r_attr_on(3, 0);
+    for (i = 0; i < sOvN; i++) {
+        const float *it = sOvItem[i];
+        /* (the picture is drawn upside down: its top at the buffer's bottom) */
+        p_glUniform4f(sOvU[0], it[4] * 2.0f - 1.0f, it[5] * 2.0f - 1.0f, it[6] * 2.0f - 1.0f, it[7] * 2.0f - 1.0f);
+        p_glUniform4f(sOvU[1], it[0] / 640.0f, it[1] / 480.0f, (it[0] + it[2]) / 640.0f, (it[1] + it[3]) / 480.0f);
+        p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    pthread_mutex_unlock(&sOvLock);
+    p_glBlendFuncSeparate((GLenum)bl[0], (GLenum)bl[1], (GLenum)bl[2], (GLenum)bl[3]);
+    p_glBlendEquationSeparate((GLenum)bl[4], (GLenum)bl[5]);
+    p_glDisable(GL_BLEND);
+    state_restore();
+}
+
 void vglSwapBuffers(GLboolean has_commondialog) {
     ENTER();
     unsigned done = gxm_back_buffer_index % NDISP;
@@ -2836,6 +2967,7 @@ void vglSwapBuffers(GLboolean has_commondialog) {
     flush_dirty();
     stream_next();
     sEv |= 128;
+    overlay_draw(done);
     if (sDisplayCb != NULL) {
         sDisplayCb(gxm_color_surfaces_addr[done]); /* (the renderer's pacing: it may wait for its blank here) */
     }

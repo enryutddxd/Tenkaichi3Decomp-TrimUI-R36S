@@ -71,6 +71,18 @@ int Port_PadRead(int socket, unsigned char *data) {
     unsigned btn = 0, i;
 
     if (socket != 0) {
+#ifdef PORT_R36S
+        /* (online play: the other handheld's player as pad 1, port/src/headless.c Port_PadHook) */
+        extern int Net_RoutePad1(void);
+        if (socket == 1 && Net_RoutePad1()) {
+            memset(data, 0, 18);
+            data[0] = data[1] = 0xFF;
+            data[2] = data[3] = data[4] = data[5] = 0x80;
+            extern void Port_PadHook(int socket, unsigned char *data);
+            Port_PadHook(socket, data);
+            return 18;
+        }
+#endif
         return 0;
     }
     memset(&pad, 0, sizeof(pad));
@@ -122,6 +134,10 @@ int Port_PadRead(int socket, unsigned char *data) {
     data[0] = (unsigned char)(~btn & 0xFF);
     data[1] = (unsigned char)(~(btn >> 8) & 0xFF);
     data[2] = pad.rx; data[3] = pad.ry; data[4] = pad.lx; data[5] = pad.ly;
+    { /* (the input recording test: port/src/headless.c) */
+        extern void Port_PadHook(int socket, unsigned char *data);
+        Port_PadHook(socket, data);
+    }
     return 18;
 }
 

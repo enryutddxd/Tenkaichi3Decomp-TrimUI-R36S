@@ -161,10 +161,10 @@ int sceVibSetActParam() { return 0; }
 static int sAspectMilli = -1;
 extern int Port_Setting(const char *name, int def); /* plat_settings.c */
 int Port_AspectMilli(void) {
-#ifdef PORT_VITA /* the Vita's own screen, 960 x 544 (wide=0 in bt3.txt: 4:3) */
-    if (sAspectMilli < 0) {
+#ifdef PORT_VITA /* the Vita's own screen, 960 x 544 (wide=0 in bt3.txt: 4:3; online play may change it: Vita_SetWide) */
+    {
         extern int gVitaWide;
-        sAspectMilli = gVitaWide ? 1765 : 1333;
+        return gVitaWide ? 1765 : 1333;
     }
 #endif
     if (sAspectMilli < 0) {

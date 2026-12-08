@@ -34,6 +34,12 @@ int __wrap_Progress_Main(int arg) {
     if (path == NULL && getenv("BT3_DEMO") == NULL) {
         {
             int r;
+#ifdef PORT_R36S
+            { /* (online play: a battle's settings put back, port/r36s/shim/r36s_net.c) */
+                extern void Net_MenusEnter(void);
+                Net_MenusEnter();
+            }
+#endif
             gPortMenuMode = 1; /* the renderer treats all 2D as one centred 4:3 page while the menus run */
             r = __real_Progress_Main(arg);
             gPortMenuMode = 0;
@@ -90,14 +96,32 @@ int __wrap_Progress_Main(int arg) {
                         getenv("BT3_DEMO_CHARA2") != NULL ? atoi(getenv("BT3_DEMO_CHARA2")) : kPair[pick][1]};
         int duel = getenv("BT3_DEMO_DUEL") != NULL && atoi(getenv("BT3_DEMO_DUEL")) != 0;
 
+        /* BT3_DEMO_HUMAN=1: the first fighter is the player's (pad 0), against the computer, as a duel (no time limit
+           of the attract demo): the input recording test (Port_PadHook below) */
+        int human = getenv("BT3_DEMO_HUMAN") != NULL && atoi(getenv("BT3_DEMO_HUMAN")) != 0;
+        /* BT3_NET=1 (online play, met: port/r36s/shim/r36s_net.c): both fighters human, pad 0 the first handheld's,
+           pad 1 the second's, the screen split as in the game's own 1P against 2P */
+        int net = 0;
+#ifdef PORT_R36S
+        {
+            extern int Net_Active(void);
+            net = Net_Active();
+        }
+#endif
+
+        if (human || net) {
+            duel = 1;
+        }
         Battle_ClearWork();
-        if (duel) {
+        if (net) {
+            BattleSetup_SetRule(1, 0, bgm, 0, 1, stage, 1);
+        } else if (duel) {
             BattleSetup_SetRule(0, 0, bgm, 0, 1, stage, 1);
         } else {
             BattleSetup_SetRule(0, 7, bgm, 5, 4, stage, 0);
         }
-        BattleSetup_SetSide(0, 2, 0, 1, 1, 1, 0, NULL);
-        BattleSetup_SetSide(1, 2, 1, 1, 1, 1, 0, NULL);
+        BattleSetup_SetSide(0, human || net ? 0 : 2, 0, 1, 1, 1, 0, NULL);
+        BattleSetup_SetSide(1, net ? 0 : 2, 1, 1, 1, 1, 0, NULL);
         for (i = 0; i < 2; i++) {
             BattleSetup_SetMember(i, 0, chara[i], 0, 0, CpuLevel_FromSetting(2), 100.0f, NULL);
         }
@@ -131,9 +155,158 @@ int sceClose(int fd) { (void)fd; return 0; }
 #define GAME_PTR *
 #endif
 extern struct { int state; } GAME_PTR gBtlSeq;
-extern int *BtlSeq_GetClock(void);
+extern int GAME_PTR BtlSeq_GetClock(void); /* (a game pointer: 4 bytes in the 64-bit build) */
 extern int BtlCharApi_GetHp(int objId);
 extern void BtlCharApi_GetPos(int objId, float *out);
+extern unsigned gRandState[624];
+extern int gRandIndex;
+
+/*
+ * BT3_SYNCTRACE=<n> (bt3.txt synctrace=<n>): every n ticks of the battle clock (not of the screen's blanks: those
+ * differ between two machines with the loading times), one line into sync.txt with what decides the fight: the
+ * clock, the sequence state, both fighters' health and position (the bits of the floats) and the game's random
+ * numbers (their index and an FNV-1a of the state). Two handhelds running the same fight with the same input must
+ * write the same lines: the check that online play by input alone (the two games computing the same fight) can work.
+ */
+static void sync_trace(void) {
+    static int every = -1;
+    static FILE *fp;
+    static unsigned last = 0xFFFFFFFFu;
+    unsigned now, h = 2166136261u, k;
+    float p[2][4] __attribute__((aligned(16)));
+    unsigned u[2][3];
+    int i;
+
+    if (every < 0) {
+        every = getenv("BT3_SYNCTRACE") != NULL ? atoi(getenv("BT3_SYNCTRACE")) : 0;
+    }
+    if (every <= 0 || (sBattles == 0 && !sFromMenu) || gBtlSeq == NULL || gBtlSeq->state < 2) {
+        return;
+    }
+    now = (unsigned)BtlSeq_GetClock()[0];
+    if (now == last || now % (unsigned)every != 0) {
+        return;
+    }
+    last = now;
+    if (fp == NULL) {
+        fp = fopen("sync.txt", "a");
+        if (fp == NULL) {
+            every = 0;
+            return;
+        }
+        fprintf(fp, "=== fight: %s pairing %s, characters %s / %s, stage %s\n", getenv("BT3_DEMO") != NULL ? "demo" : "menus",
+                getenv("BT3_DEMO_PICK") != NULL ? getenv("BT3_DEMO_PICK") : "-", getenv("BT3_DEMO_CHARA1") != NULL ? getenv("BT3_DEMO_CHARA1") : "-",
+                getenv("BT3_DEMO_CHARA2") != NULL ? getenv("BT3_DEMO_CHARA2") : "-", getenv("BT3_DEMO_STAGE") != NULL ? getenv("BT3_DEMO_STAGE") : "-");
+    }
+    for (i = 0; i < 2; i++) {
+        BtlCharApi_GetPos(i, p[i]);
+        memcpy(u[i], p[i], 12);
+    }
+    for (k = 0; k < 624; k++) {
+        h = (h ^ gRandState[k]) * 16777619u;
+    }
+    fprintf(fp, "t %u s %d hp %d %d p0 %08x %08x %08x p1 %08x %08x %08x r %d %08x\n", now, gBtlSeq->state, BtlCharApi_GetHp(0),
+            BtlCharApi_GetHp(1), u[0][0], u[0][1], u[0][2], u[1][0], u[1][1], u[1][2], gRandIndex, h);
+    fflush(fp);
+}
+
+/* What decides the fight, as one number (online play compares it between the two handhelds: r36s_net.c): the clock,
+   the sequence state, health and position of both fighters, the random numbers. */
+unsigned Port_SyncHash(void) {
+    float p[4] __attribute__((aligned(16)));
+    unsigned h = 2166136261u, w[6], k;
+    int i;
+
+    if (gBtlSeq == NULL) {
+        return 0;
+    }
+    w[0] = (unsigned)BtlSeq_GetClock()[0];
+    w[1] = (unsigned)gBtlSeq->state;
+    w[2] = (unsigned)gRandIndex;
+    for (k = 0; k < 3; k++) {
+        h = (h ^ w[k]) * 16777619u;
+    }
+    for (i = 0; i < 2; i++) {
+        BtlCharApi_GetPos(i, p);
+        memcpy(w, p, 12);
+        w[3] = (unsigned)BtlCharApi_GetHp(i);
+        for (k = 0; k < 4; k++) {
+            h = (h ^ w[k]) * 16777619u;
+        }
+    }
+    for (k = 0; k < 624; k++) {
+        h = (h ^ gRandState[k]) * 16777619u;
+    }
+    return h;
+}
+
+/*
+ * The controller's packets, recorded or played back (port/vita/vita_gfx.c Port_PadRead hands each one here):
+ *   BT3_PADREC=1   every packet of pad 0 read during the fight into padrec.bin (18 bytes each, in order)
+ *   BT3_PADPLAY=1  the fight's packets of pad 0 taken from padrec.bin instead of the controller
+ * Before the fight is under way (the loading, whose length differs between machines) pad 0 reads as nothing pressed,
+ * when recording too, so that the recording starts from the same state wherever it is played. With the same
+ * packets, two handhelds must compute the same fight (sync.txt): the test of input-driven online play.
+ */
+void Port_PadHook(int socket, unsigned char *data) {
+    static int mode = -1;
+    static FILE *fp;
+    static unsigned char *rec;
+    static long recN, recAt;
+    static unsigned n;
+    int fight;
+
+    if (mode < 0) {
+        mode = getenv("BT3_PADREC") != NULL && atoi(getenv("BT3_PADREC")) ? 1 : getenv("BT3_PADPLAY") != NULL && atoi(getenv("BT3_PADPLAY")) ? 2 : 0;
+        if (mode == 2) {
+            fp = fopen("padrec.bin", "rb");
+            if (fp != NULL) {
+                fseek(fp, 0, SEEK_END);
+                recN = ftell(fp) / 18;
+                fseek(fp, 0, SEEK_SET);
+                rec = malloc((size_t)(recN > 0 ? recN : 1) * 18);
+                if (rec == NULL || fread(rec, 18, (size_t)recN, fp) != (size_t)recN) {
+                    recN = 0;
+                }
+                fclose(fp);
+                fp = NULL;
+            }
+            printf("bt3: playing %ld controller packets from padrec.bin\n", recN);
+        }
+    }
+    fight = (sBattles != 0 || sFromMenu) && gBtlSeq != NULL && gBtlSeq->state >= 2;
+#ifdef PORT_R36S
+    { /* online play: the two handhelds' packets (port/r36s/shim/r36s_net.c) */
+        extern int Net_Pad(int socket, unsigned char *data, int fight);
+        if (Net_Pad(socket, data, fight)) {
+            return;
+        }
+    }
+#endif
+    if (mode == 0 || socket != 0) {
+        return;
+    }
+    if (!fight || (mode == 2 && recAt >= recN)) { /* nothing pressed, the sticks at rest */
+        data[0] = data[1] = 0xFF;
+        data[2] = data[3] = data[4] = data[5] = 0x80;
+        memset(data + 6, 0, 12);
+        return;
+    }
+    if (mode == 1) {
+        if (fp == NULL) {
+            fp = fopen("padrec.bin", "wb");
+        }
+        if (fp != NULL) {
+            fwrite(data, 1, 18, fp);
+            if (++n % 60 == 0) {
+                fflush(fp);
+            }
+        }
+    } else {
+        memcpy(data, rec + recAt * 18, 18);
+        recAt++;
+    }
+}
 
 void Port_Trace(unsigned vblanks) {
     static int every = -1;
@@ -142,6 +315,7 @@ void Port_Trace(unsigned vblanks) {
     int *clock;
     int i;
 
+    sync_trace();
     if (every < 0) {
         every = getenv("BT3_TRACE") != NULL ? atoi(getenv("BT3_TRACE")) : 0;
     }

@@ -444,6 +444,7 @@ def package():
     shutil.copy(P / (("Tenkaichi3_release.sh" if TSP else "Tenkaichi3_64_release.sh") if REL else "Tenkaichi3_64.sh" if A64 and not TSP else "Tenkaichi3.sh"), sh)
     os.chmod(sh, 0o755)
     shutil.copy(P / ("README_64.txt" if A64 and not TSP else "README.txt"), game / "README.txt")
+    shutil.copytree(R / "fonts", game / "fonts", dirs_exist_ok=True)  # (Dragon Net Battle's letters: r36s_ui.c)
     if TSP and not REL:  # (also as a TrimUI App: started without PortMaster)
         shutil.copytree(P / "app", pkg / "Apps/BT3")
         os.chmod(pkg / "Apps/BT3/launch.sh", 0o755)

@@ -275,6 +275,12 @@ s32 Battle_DrawSplit(void) {
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(1);
     for (i = 0; i < 2; i++) {
+#ifdef PORT_R36S
+        extern int gPortHideView;
+        if (i == gPortHideView) { /* (online play: the view not shown on this handheld) */
+            continue;
+        }
+#endif
         BtlCam_SelectView(i);
         BtlCam_ApplyView(1);
         StgModel_Cull(gBtlCamView);
@@ -297,6 +303,20 @@ s32 Battle_DrawSplit(void) {
     Gfx_MarkPass(4);
     Gfx_AddDefaultEnv();
     for (i = 0; i < 2; i++) {
+#ifdef PORT_R36S
+        /* (online play: the effects of the view not shown left out; the one shown drawn as the first) */
+        extern int gPortHideView;
+        if (gPortHideView >= 0) {
+            if (i == gPortHideView) {
+                continue;
+            }
+            BtlCam_SelectView(i);
+            BtlCam_ApplyView(1);
+            BtlScene_Draw(1);
+            Ot_Draw();
+            continue;
+        }
+#endif
         BtlCam_SelectView(i);
         BtlCam_ApplyView(1);
         BtlScene_Draw(i == 0);
@@ -351,7 +371,15 @@ void Battle_Loop(void) {
         draw = Battle_Update();
         done = BtlGame_Update();
         if (Battle_IsSplitScreen() && draw) {
+#ifdef PORT_R36S
+            extern int Net_LocalSide(void);
+            extern int gPortHideView;
+            gPortHideView = Net_LocalSide() >= 0 ? 1 - Net_LocalSide() : -1;
             Battle_DrawSplit();
+            gPortHideView = -1;
+#else
+            Battle_DrawSplit();
+#endif
         } else {
             Battle_Draw();
         }

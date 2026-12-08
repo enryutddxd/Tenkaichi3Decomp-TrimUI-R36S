@@ -27,6 +27,14 @@ extern void ObjShadow_BeginFlat(BtlObj *obj);
 extern void ObjShadow_BeginRender(BtlObj *obj);
 extern void ObjShadow_Draw(BtlObj *obj, void *view);
 extern void ObjShadow_ResetEnv(void);
+#ifdef PORT_R36S
+/* online play: the view this handheld does not show (src/battle/battle.c Battle_Loop), its objects not drawn (the
+   view records still pointed at as before: the fight's computation the same as the other handheld's) */
+extern int gPortHideView;
+#define PORT_HIDDEN(v) ((v) == gPortHideView)
+#else
+#define PORT_HIDDEN(v) 0
+#endif
 
 #define FLAG_BITS(p) ((BtlObjFlagBits *)&(p)->flags)
 
@@ -51,6 +59,9 @@ void BtlObjDraw_DrawLists(s32 count) {
             BtlObjState *state = &obj->state;
 
             state->view = &state->views[v];
+            if (PORT_HIDDEN(v)) {
+                continue;
+            }
             BtlObjDraw_DrawModel(obj);
         }
     }
@@ -70,7 +81,7 @@ void BtlObjDraw_DrawFadeLists(s32 count) {
             BtlObjState *state = &obj->state;
 
             state->view = &state->views[v];
-            if (state->view->flags & BTL_OBJ_FLAG_FADE) {
+            if ((state->view->flags & BTL_OBJ_FLAG_FADE) && !PORT_HIDDEN(v)) {
                 BtlObjDraw_DrawModelFade(obj);
             }
         }
@@ -117,7 +128,9 @@ void BtlObjDraw_DrawShadows(s32 count) {
                 for (i = 0; i < count; i++) {
                     if ((mask >> i) & 1) {
                         state->view = &state->views[i];
-                        ObjShadow_BeginFlat(obj);
+                        if (!PORT_HIDDEN(i)) {
+                            ObjShadow_BeginFlat(obj);
+                        }
                     }
                 }
             } else if (obj->state.flags & 0x10000000) {
@@ -125,7 +138,9 @@ void BtlObjDraw_DrawShadows(s32 count) {
                 for (i = 0; i < count; i++) {
                     if ((mask >> i) & 1) {
                         state->view = &state->views[i];
-                        ObjShadow_Draw(obj, BtlObjVis_GetView(i));
+                        if (!PORT_HIDDEN(i)) {
+                            ObjShadow_Draw(obj, BtlObjVis_GetView(i));
+                        }
                     }
                 }
             }

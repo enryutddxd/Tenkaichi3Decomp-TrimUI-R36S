@@ -25,6 +25,30 @@ s32 Duel_Main(void) {
         gMenuArc5 = File_LoadSync(gProgress->baseFile, NULL, 0);
     }
     do {
+#ifdef PORT_R36S
+        { /* Dragon Net Battle: the session's character select (mode 39) only; anything else, or a lost session,
+             ends it and goes back to the main menu */
+            extern s32 Net_Menu(void);
+            extern void Net_Leave(void);
+            extern void Net_LostMessage(void);
+            s32 net = Net_Menu();
+
+            if (net != 0 && (gProgress->mode != 39 || net == 2)) {
+                if (net == 2) {
+                    Net_LostMessage();
+                }
+                Net_Leave();
+                Adx_StopAll();
+                gProgress->mode = 4;
+                result = 0;
+                break;
+            }
+            if (net == 1 && !bgm) {
+                bgm = 1;
+                Bgm_Play(DUEL_BGM);
+            }
+        }
+#endif
         switch (gProgress->mode) {
         case 38:
             if (!bgm) {
@@ -51,6 +75,24 @@ s32 Duel_Main(void) {
                 Adx_StopAll();
                 bgm = 0;
                 gProgress->mode = 38;
+#ifdef PORT_R36S
+                { /* (Dragon Net Battle: back from its character select, the room is left: the main menu) */
+                    extern s32 Net_Menu(void);
+                    extern void Net_Leave(void);
+                    extern s32 gNetWasOnline;
+                    extern void Net_LostMessage(void);
+
+                    if (Net_Menu() == 2) {
+                        Net_LostMessage();
+                    }
+                    if (gNetWasOnline || Net_Menu() != 0) {
+                        Net_Leave();
+                        gProgress->mode = 4;
+                        result = 0;
+                        done = 1;
+                    }
+                }
+#endif
             }
             break;
         case 40:
