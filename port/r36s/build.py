@@ -34,16 +34,23 @@ V = ROOT / "port/vita"
 # every pointer of the game's text is `* __ptr32 __uptr`, all game memory below 4 GB). See port/trimui/README.md.
 PLAT = os.environ.get("BT3_PLATFORM", "r36s")  # r36s (32-bit ARM), r36s64 (the R36S as a 64-bit program, as the TrimUI's), tsp
 TSP = PLAT == "tsp"
-A64 = PLAT in ("tsp", "r36s64")  # (a 64-bit program: the game's pointers kept 4 bytes wide, see below)
+# BT3_PLATFORM=android32 / android64: Android (TV boxes, TVs, phones) through port/android/build.py: the game as a shared
+# library of a NativeActivity, built with clang and the NDK's sysroot (ANDROID_TOOLS); the TrimUI's settings (854 x 480)
+ANDROID = PLAT in ("android32", "android64")
+A64 = PLAT in ("tsp", "r36s64", "android64")  # (a 64-bit program: the game's pointers kept 4 bytes wide, see below)
+ATOOLS = pathlib.Path(os.environ.get("ANDROID_TOOLS", "/root/android"))
+API = 26
 OBJ = ROOT / f"port/build/obj_{PLAT}"
 OUT = ROOT / f"port/build/{PLAT}"
 GEN = ROOT / f"port/build/gen/{PLAT}"
 ZIG = shlex.split(os.environ.get("BT3_R36S_ZIG", f"{shlex.quote(sys.executable)} -m ziglang"))
 BU = os.environ.get("BT3_R36S_BINUTILS", "aarch64-linux-gnu-" if A64 else "arm-linux-gnueabihf-")
-TARGET = ["-target", "aarch64-linux-gnu.2.33", "-mcpu=cortex_a53"] if TSP else \
+TARGET = [f"--target=aarch64-linux-android{API}", f"--sysroot={ATOOLS / 'sysroot'}", "-mcpu=cortex-a53"] if PLAT == "android64" else \
+         [f"--target=armv7a-linux-androideabi{API}", f"--sysroot={ATOOLS / 'sysroot'}", "-march=armv7-a", "-mfpu=vfpv3", "-mfloat-abi=softfp", "-marm"] if ANDROID else \
+         ["-target", "aarch64-linux-gnu.2.33", "-mcpu=cortex_a53"] if TSP else \
          ["-target", "aarch64-linux-gnu.2.28", "-mcpu=cortex_a35"] if A64 else ["-target", "arm-linux-gnueabihf.2.28", "-mcpu=cortex_a35-neon"]
-CC = ZIG + ["cc"] + TARGET
-CXX = ZIG + ["c++"] + TARGET
+CC = (["clang-18"] if ANDROID else ZIG + ["cc"]) + TARGET
+CXX = (["clang++-18"] if ANDROID else ZIG + ["c++"]) + TARGET
 
 # (as port/vita/build.py)
 X_DEFS = ["addsf3", "subsf3", "mulsf3", "divsf3", "negsf2", "eqsf2", "nesf2", "ltsf2", "lesf2", "gtsf2", "gesf2", "unordsf2",
@@ -68,7 +75,10 @@ COMMON = FPU + ["-O2", "-g", "-fno-strict-aliasing", "-ffp-contract=off", "-w", 
           "-Wno-error=incompatible-pointer-types", "-Wno-error=return-type", "-Wno-error=int-to-pointer-cast",
           "-DPORT_VITA=1", "-DPORT_VITA_FIXED=1", "-DPORT_R36S=1", '-DPORT_VITA_SFX=".txt"', "-DPORT_VITA_GFX=1", "-DPORT_VITA_VGL=1",
           "-DMPEG2_PLAYER=1", "-DPORT_VITA_SOUND=1", "-DPORT_VITA_NATIVE=1", "-DPORT_VITA_RELEASE=1"] + \
-         (["-DPORT_TSP=1", "-DPORT_A64=1", "-fms-extensions"] if TSP else ["-DPORT_R36S64=1", "-DPORT_A64=1", "-fms-extensions"] if A64 else [])
+         (["-DPORT_TSP=1", "-DPORT_ANDROID=1"] + (["-DPORT_A64=1", "-fms-extensions"] if A64 else []) if ANDROID else
+          ["-DPORT_TSP=1", "-DPORT_A64=1", "-fms-extensions"] if TSP else ["-DPORT_R36S64=1", "-DPORT_A64=1", "-fms-extensions"] if A64 else [])
+if ANDROID:  # (a shared library: position-independent code)
+    COMMON = ["-fPIC" if a == "-fno-pie" else a for a in COMMON] + ["-fvisibility=hidden"]  # (only the activity's entry exported: calls direct, not through the PLT)
 # (the 64-bit build's parse of the preprocessed text: ptr32.transform, srcfix.shifts)
 P64_ARGS = ["-x", "cpp-output", "--target=aarch64-linux-gnu", "-std=gnu99", "-fsigned-char", "-fno-short-enums", "-fms-extensions", "-w",
             "-Wno-error=return-type", "-Wno-error=return-mismatch", "-Wno-error=int-conversion", "-Wno-error=incompatible-pointer-types",
@@ -221,10 +231,12 @@ def data_tables():
             elif p[0] == ".long":
                 off += 4
         decl.append(f"extern unsigned char {label}[];")
+        if ANDROID:  # (a shared library: the tables' names not exported, addressed directly)
+            lines = [x for l in lines for x in ([l, ".hidden " + l.split()[1]] if l.split()[:1] in ([".globl"], [".global"]) else [l])]
         s = GEN / (name + ".s")
         s.write_text("\n".join(lines) + "\n")
         o = OBJ / ("data_" + re.sub(r"\W", "_", name) + ".o")
-        r = rename(run([BU + "as"] + ([] if A64 else ["-mfloat-abi=hard", "-mfpu=vfpv3"]) + [str(s), "-o", str(o)]), o)
+        r = rename(run([BU + "as"] + ([] if A64 else ["-mfloat-abi=softfp", "-mfpu=neon"] if ANDROID else ["-mfloat-abi=hard", "-mfpu=vfpv3"]) + [str(s), "-o", str(o)]), o)
         if r.returncode:
             print("FAILED", name, r.stderr.splitlines()[0][:200])
         else:
@@ -260,7 +272,7 @@ def port_sources():
 # objects' C library calls get their versions there); GCC's C library headers are newer, so nothing that would pick
 # newer entry points (fortify, C2x names) is on. BT3_GCC=0: clang for these too.
 GCC = os.environ.get("BT3_R36S_GCC", BU + "gcc")
-USE_GCC = os.environ.get("BT3_GCC", "1") != "0" and shutil.which(GCC) is not None and not A64
+USE_GCC = os.environ.get("BT3_GCC", "1") != "0" and shutil.which(GCC) is not None and not A64 and not ANDROID
 GCC_FLAGS = ["-U_TIME_BITS", "-U_FILE_OFFSET_BITS", "-mcpu=cortex-a35", "-mfpu=neon-fp-armv8", "-mfloat-abi=hard", "-marm", "-fno-pie", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0",
              "-fno-stack-protector", "-fno-stack-clash-protection", "-freorder-blocks-and-partition"]
 GCC_DROP = ("-Wno-error=incompatible-function-pointer-types", "-Wno-error=int-conversion", "-Wno-error=implicit-function-declaration",
@@ -296,8 +308,10 @@ def cc_port(item):
         r = run(base + ["-O3", "-include", "r36s_force.h", "-include", "vita_cold.h", "-Dgetenv=Vita_GsGetenv"] + SHIM_INC +
                 [f"-I{ROOT / 'port/src/gs'}", f"-I{V / 'sdlshim'}", str(f), "-o", str(o)])
     elif kind == "hard":
-        if f.name in NEON_FILES and not USE_GCC and not A64:
+        if f.name in NEON_FILES and not USE_GCC and not A64 and not ANDROID:
             base = base + ["-mcpu=cortex_a35"]
+        elif f.name in NEON_FILES and ANDROID and not A64:  # (Android 32-bit: NEON for its intrinsics only, as the R36S, see FPU)
+            base = base + ["-mfpu=neon"]
         r = run(base + ["-O3", "-include", "r36s_force.h", "-include", "vita_cold.h"] + SHIM_INC + [f"-I{GEN}", str(f), "-o", str(o)])
     elif kind == "shim":
         r = run(base + ["-O2", "-D_GNU_SOURCE", "-Wall", "-Wno-unused-function"] + SHIM_INC + [str(f), "-o", str(o)])

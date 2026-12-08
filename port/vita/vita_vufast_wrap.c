@@ -3,8 +3,11 @@
  * them (--wrap, see VUFAST_WRAPS in build.py) and the wrapper jumps to the equivalent, which takes the same
  * arguments and leaves the same results, registers included. Generated from the list in build.py.
  */
-#if defined(__aarch64__) /* (the TrimUI: a branch, in range) */
+#if defined(__aarch64__) || defined(PORT_ANDROID) /* (the TrimUI: a branch, in range; Android: a shared library, no absolute addresses) */
 __asm__(".text\n.balign 4\n"
+#ifdef __arm__
+        ".arm\n"
+#endif
         ".global __wrap_ClipPoly_ClipPlane\n.type __wrap_ClipPoly_ClipPlane, %function\n__wrap_ClipPoly_ClipPlane:\n    b VuFast_ClipPoly_ClipPlane\n"
         ".global __wrap_ClipPoly_ProjectCur\n.type __wrap_ClipPoly_ProjectCur, %function\n__wrap_ClipPoly_ProjectCur:\n    b VuFast_ClipPoly_ProjectCur\n"
         ".global __wrap_Mtx_Mul\n.type __wrap_Mtx_Mul, %function\n__wrap_Mtx_Mul:\n    b VuFast_Mtx_Mul\n"

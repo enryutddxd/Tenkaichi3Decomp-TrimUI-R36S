@@ -100,7 +100,14 @@ int Port_PadRead(int socket, unsigned char *data) {
         int sel = (pad.buttons & SCE_CTRL_SELECT) != 0, l = (pad.buttons & SCE_CTRL_LTRIGGER) != 0, r = (pad.buttons & SCE_CTRL_RTRIGGER) != 0;
         if (x & 1) { btn |= B_L2; }
         if (x & 2) { btn |= B_R2; }
-#ifdef PORT_TSP
+#if defined(PORT_ANDROID)
+        /* Android: a gamepad's own L3 / R3; SELECT, L1, R1 alone */
+        if (x & 4) { btn |= 0x0002; } /* L3 */
+        if (x & 8) { btn |= 0x0004; } /* R3 */
+        if (sel) { btn |= B_SELECT; }
+        if (l) { btn |= B_L1; }
+        if (r) { btn |= B_R1; }
+#elif defined(PORT_TSP)
         /* the TrimUI: its sticks do not click. L1 + R1 together = L3 (then neither L1 nor R1), MENU (SDL's guide) = R3;
            SELECT is SELECT alone */
         if ((x & 4) || (l && r)) { btn |= 0x0002; } /* L3 */

@@ -22,7 +22,7 @@ extern s32 BtlStage_GetAmbient(s32 *rgba);
 extern s32 BtlStage_GetId(void);
 
 extern unsigned int sceKernelGetProcessTimeLow(void);
-extern int snprintf(char *s, unsigned n, const char *fmt, ...);
+extern int snprintf(char *s, __SIZE_TYPE__ n, const char *fmt, ...);
 extern void Vita_Log(const char *fmt, ...);
 extern int Vita_InBattle(void);
 

@@ -31,7 +31,7 @@
 #include "port/vu0_a.h"
 
 extern unsigned long long sceKernelGetProcessTimeWide(void);
-extern int snprintf(char *s, unsigned n, const char *fmt, ...);
+extern int snprintf(char *s, __SIZE_TYPE__ n, const char *fmt, ...);
 extern void Vita_Log(const char *fmt, ...);
 extern int gVglSafe;
 

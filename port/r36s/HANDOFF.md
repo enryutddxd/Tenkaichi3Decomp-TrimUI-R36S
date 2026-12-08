@@ -1,5 +1,7 @@
 # R36S port — estado del trabajo (para continuarlo)
 
+> Histórico (versiones v1–v16 de la R36S). El estado actual de todo el proyecto está en `/HANDOFF.md`.
+
 Port del port de PS Vita (Tenkaichi3Decomp-Vita) a la R36S (RK3326: 4× Cortex-A35 a 1.5 GHz, Mali-G31, pantalla
 640×480) con dArkOSRE / ArkOS. Programa Linux ARM de 32 bits (armhf) sobre SDL2 + OpenGL ES 3. Todo está en la rama
 `r36s`; los cambios a las fuentes de la Vita y del juego van dentro de `#ifdef PORT_R36S`. Ver `README.md` para la

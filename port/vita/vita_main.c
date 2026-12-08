@@ -399,6 +399,12 @@ static unsigned long long sStallEndT; /* (the game's thread: when it last came o
 static unsigned sStallEndVc;
 void Vita_VBlank(unsigned vblanks) {
     unsigned long long t;
+#ifdef PORT_ANDROID
+    {   /* (Android: the app in the background, its window taken away: the game stands still here until it is back) */
+        extern void Android_Foreground(void);
+        Android_Foreground();
+    }
+#endif
 
     {   /* with a picture the vertical blank is the clock, as with a window on PC: one every 1 / 59.94 s, on a grid
            that stays where it is. A frame that took too long is made up for by the waits after it being shorter
@@ -1548,8 +1554,16 @@ int __wrap_main(int argc, char **argv) {
     scePowerSetBusClockFrequency(222);
     scePowerSetGpuClockFrequency(222);
     scePowerSetGpuXbarClockFrequency(166);
+#ifdef PORT_ANDROID /* (Android: each step of the start into start.txt, port/android/app/android_main.c) */
+#define AMARK(t) (fputs("main: " t "\n", stderr), fflush(stderr))
+#else
+#define AMARK(t) ((void)0)
+#endif
+    AMARK("the controller");
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    AMARK("the screen");
     psvDebugScreenInit();
+    AMARK("the screen is up");
     sceIoMkdir("ux0:data", 0777);
     sceIoMkdir(HOME, 0777);
     sLog = fopen(HOME "/log" SFX, "a");

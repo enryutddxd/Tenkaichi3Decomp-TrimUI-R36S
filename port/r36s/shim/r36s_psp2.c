@@ -240,7 +240,11 @@ static void pin(pthread_t pt, int mask) {
         }
     }
     if (any) {
+#ifdef PORT_ANDROID /* (bionic: no pthread_setaffinity_np; the thread's own id) */
+        sched_setaffinity(pthread_gettid_np(pt), sizeof(set), &set);
+#else
         pthread_setaffinity_np(pt, sizeof(set), &set);
+#endif
     }
 }
 static void *th_main(void *arg) {
@@ -1229,13 +1233,15 @@ void R36_CrashHandlers(void) {
    R36_MALLOC=0: the C library's defaults. */
 #include <malloc.h>
 __attribute__((constructor)) static void malloc_init(void) {
+#ifndef PORT_ANDROID /* (bionic's allocator: none of glibc's settings) */
     const char *e = getenv("R36_MALLOC");
     if (e == NULL || atoi(e) != 0) {
         mallopt(M_MMAP_THRESHOLD, 16 << 20);
         mallopt(M_TRIM_THRESHOLD, 256 << 20);
         mallopt(M_TOP_PAD, 4 << 20);
     }
-#ifdef __aarch64__
+#endif
+#if defined(__aarch64__) && !defined(PORT_ANDROID)
     /* (64-bit: every block in the break area after the program, below 4 GB: no blocks of their own, one arena) */
     mallopt(M_MMAP_MAX, 0);
     mallopt(M_ARENA_MAX, 1);
@@ -1244,7 +1250,7 @@ __attribute__((constructor)) static void malloc_init(void) {
 /* (diagnosis, R36S 64-bit: the heap grew in steps of 10, 20, 40, 80 MB over a session, a container doubling, and
    the game was ended after ~24 min, likely out of memory) every block of 1 MB or more asked of the C library, with
    who asked (the return address): noted here, written to the log by R36_BigAllocDrain (from the log's thread). */
-#ifdef __aarch64__
+#if defined(__aarch64__) && !defined(PORT_ANDROID) /* (Android 64-bit: port/android/app/lowmem.c) */
 extern void *__libc_malloc(size_t), *__libc_calloc(size_t, size_t), *__libc_realloc(void *, size_t), *__libc_memalign(size_t, size_t);
 static struct { size_t n, old; void *who; char kind; } sBig[64];
 static volatile unsigned sBigW, sBigR;

@@ -2640,6 +2640,12 @@ static void present_init(void) {
     S(QueryString, "eglQueryString"); S(sE.MakeCurrent, "eglMakeCurrent"); S(sE.SwapBuffers, "eglSwapBuffers");
     S(sE.SwapInterval, "eglSwapInterval");
 #undef S
+#ifdef PORT_ANDROID
+    {   /* (Android: the window can be taken away and given back, port/android/app/android_main.c) */
+        extern unsigned Android_EglSwap(void *, void *);
+        sE.SwapBuffers = Android_EglSwap;
+    }
+#endif
     if (GetDisplay == NULL || GetContext == NULL || GetSurface == NULL || CreateContext == NULL || QueryContext == NULL ||
         ChooseConfig == NULL || sE.MakeCurrent == NULL || sE.SwapBuffers == NULL || p_glWaitSync == NULL || p_glFenceSync == NULL) {
         R36_LogLine("r36 gl: no present thread (EGL calls missing)\n");
